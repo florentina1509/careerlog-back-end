@@ -1,49 +1,41 @@
 const router = require("express").Router();
 const requireAuth = require("../middleware/requireAuth");
-const requireOwner = require("../middleware/requireOwner");
 const Application = require("../models/Application");
 
 router.use(requireAuth);
 
-// GET /api/applications?status=&q=
-router.get("/", async (req, res, next) => {
+// GET all applications
+router.get("/", async (req, res) => {
   try {
-    const { status, q } = req.query;
-    const query = { createdBy: req.user._id };
-
-    if (status) query.status = status;
-    if (q) {
-      query.$or = [
-        { role: new RegExp(q, "i") },
-        { notes: new RegExp(q, "i") },
-        { company: new RegExp(q, "i") },
-      ];
-    }
-
-    const apps = await Application.find(query).sort({ createdAt: -1 });
+    const apps = await Application.find({ createdBy: req.user._id }).sort({
+      createdAt: -1,
+    });
     res.json(apps);
   } catch (err) {
-    next(err);
+    res.status(500).json({ error: "Server error" });
   }
 });
 
-// GET /api/applications/:id
-router.get("/:id", requireOwner(Application), async (req, res, next) => {
+// GET one application
+router.get("/:id", async (req, res) => {
   try {
-    res.json(req.doc);
+    const app = await Application.findOne({
+      _id: req.params.id,
+      createdBy: req.user._id,
+    });
+    if (!app) return res.status(404).json({ error: "Not found" });
+    res.json(app);
   } catch (err) {
-    next(err);
+    res.status(500).json({ error: "Server error" });
   }
 });
 
-// POST /api/applications
-router.post("/", async (req, res, next) => {
+// CREATE
+router.post("/", async (req, res) => {
   try {
     const { role, company, status, location, salary, notes } = req.body;
-
-    if (!role || !company) {
-      return res.status(400).json({ message: "Role and company are required" });
-    }
+    if (!role || !company)
+      return res.status(400).json({ error: "Role and company required" });
 
     const app = await Application.create({
       role,
@@ -57,55 +49,53 @@ router.post("/", async (req, res, next) => {
 
     res.status(201).json(app);
   } catch (err) {
-    next(err);
+    res.status(400).json({ error: "Failed to create application" });
   }
 });
 
-// PUT /api/applications/:id
-router.put("/:id", requireOwner(Application), async (req, res, next) => {
+// UPDATE
+router.put("/:id", async (req, res) => {
   try {
-    const updates = ["role", "company", "status", "location", "salary", "notes"];
-
-    for (const key of updates) {
-      if (req.body[key] !== undefined) {
-        req.doc[key] = req.body[key];
-      }
-    }
-
-    await req.doc.save();
-    res.json(req.doc);
+    const app = await Application.findOneAndUpdate(
+      { _id: req.params.id, createdBy: req.user._id },
+      req.body,
+      { new: true }
+    );
+    if (!app) return res.status(404).json({ error: "Not found" });
+    res.json(app);
   } catch (err) {
-    next(err);
+    res.status(400).json({ error: "Failed to update application" });
   }
 });
 
-// DELETE /api/applications/:id
-router.delete("/:id", requireOwner(Application), async (req, res, next) => {
+// DELETE
+router.delete("/:id", async (req, res) => {
   try {
-    await req.doc.deleteOne();
-    res.json({ deleted: true });
+    const app = await Application.findOneAndDelete({
+      _id: req.params.id,
+      createdBy: req.user._id,
+    });
+    if (!app) return res.status(404).json({ error: "Not found" });
+    res.json({ message: "Deleted" });
   } catch (err) {
-    next(err);
+    res.status(500).json({ error: "Server error" });
   }
 });
 
-// DELETE /api/applications?ids=id1,id2,id3 (bulk delete)
-router.delete("/", async (req, res, next) => {
+// BULK DELETE
+router.delete("/", async (req, res) => {
   try {
-    const idsParam = req.query.ids;
-    if (!idsParam) return res.status(400).json({ message: "ids query is required" });
-
-    const ids = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!ids.length) return res.status(400).json({ message: "No ids provided" });
+    const ids = req.query.ids?.split(",") || [];
+    if (!ids.length) return res.status(400).json({ error: "No IDs provided" });
 
     const result = await Application.deleteMany({
       _id: { $in: ids },
       createdBy: req.user._id,
     });
 
-    res.json({ deletedCount: result.deletedCount || 0 });
+    res.json({ deletedCount: result.deletedCount });
   } catch (err) {
-    next(err);
+    res.status(500).json({ error: "Server error" });
   }
 });
 
